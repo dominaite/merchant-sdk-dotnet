@@ -80,6 +80,13 @@ public sealed class DominaiteClient : IDisposable
     /// </summary>
     public const string TransactionsPath = "/merchant-api/transactions";
 
+    /// <summary>
+    /// The terminal payments path. POST creates a payment on a terminal; GET
+    /// <c>TerminalPaymentsPath/{id}</c> reads it, with an optional <c>waitSeconds</c> query that is
+    /// not part of the signed path.
+    /// </summary>
+    public const string TerminalPaymentsPath = "/merchant-api/terminal-payments";
+
     /// <summary>This SDK's version, reported in the User-Agent.</summary>
     public const string Version = "0.7.0";
 
@@ -93,6 +100,21 @@ public sealed class DominaiteClient : IDisposable
     private const int MaxSeenNotices = 32;
     private const int MaxRequestIdLength = 128;
     private const long ClockSkewWarningSeconds = 60;
+
+    /// <summary>The longest hold the terminal payment read accepts, in seconds.</summary>
+    private const int TerminalPaymentMaxWaitSeconds = 25;
+
+    /// <summary>A long poll gets this much time on top of its wait, so the default timeout never cuts it.</summary>
+    private static readonly TimeSpan LongPollMargin = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// The default limit of the terminal payment wait: 90 s to claim, 300 s for the result, and a
+    /// margin.
+    /// </summary>
+    private static readonly TimeSpan DefaultTerminalPaymentWait = TimeSpan.FromMilliseconds(400_000);
+
+    /// <summary>A read that returns sooner than this without a final status is followed by a pause.</summary>
+    private static readonly TimeSpan TerminalPaymentMinPoll = TimeSpan.FromSeconds(1);
 
     /// <summary>The policy's base wait: the first retry waits up to this long.</summary>
     private static readonly TimeSpan BaseRetryDelay = TimeSpan.FromMilliseconds(500);
@@ -139,6 +161,8 @@ public sealed class DominaiteClient : IDisposable
     private readonly int _maxRetries;
     private readonly Func<TimeSpan, CancellationToken, Task> _sleep;
     private readonly Func<double> _random;
+    private readonly TimeSpan _timeout;
+    private readonly TimeProvider _time;
 
     /// <summary>The notice values this client already warned about, so each warns once.</summary>
     private readonly HashSet<string> _seenNotices = new(StringComparer.Ordinal);
@@ -200,6 +224,8 @@ public sealed class DominaiteClient : IDisposable
         this._maxRetries = options.MaxRetries;
         this._sleep = options.Sleep ?? Task.Delay;
         this._random = options.Random ?? Random.Shared.NextDouble;
+        this._time = options.TimeProvider ?? TimeProvider.System;
+        this._timeout = options.Timeout;
 
         if (options.HttpClient is not null)
         {
@@ -213,8 +239,13 @@ public sealed class DominaiteClient : IDisposable
             // response layer treats any 3xx as a hard error.
             this._http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
             {
+                // Assigned first so HttpClient still validates the value at construction.
                 Timeout = options.Timeout,
             };
+
+            // The SDK applies the timeout per attempt itself (see ExchangeAsync), so a long poll
+            // can have more time than the default. HttpClient.Timeout cannot change per call.
+            this._http.Timeout = Timeout.InfiniteTimeSpan;
             this._ownsHttpClient = true;
         }
     }
@@ -614,7 +645,12 @@ public sealed class DominaiteClient : IDisposable
     /// a code instead of a refund; <c>PAYMENT_NOT_REFUNDABLE</c> and <c>REFUND_AMOUNT_EXCEEDED</c>
     /// queue nothing and leave the key unused.
     /// </remarks>
-    /// <param name="transactionId">The payment to refund: the id a checkout session or a charge returned.</param>
+    /// <param name="transactionId">
+    /// The payment to refund: with a payments key, the id a checkout session or a charge returned;
+    /// with a terminal key, <see cref="TerminalPaymentTransaction.Id"/> of a terminal payment you
+    /// started. Until the terminal payment read shows a transaction, the refund answers 404
+    /// <c>PAYMENT_NOT_FOUND</c>.
+    /// </param>
     /// <param name="request">
     /// The refund parameters. <see cref="RefundRequest.IdempotencyKey"/> is required: derive it from
     /// your own refund (return or credit-note id).
@@ -622,9 +658,9 @@ public sealed class DominaiteClient : IDisposable
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <returns>The refund as queued.</returns>
     /// <exception cref="DominaiteValidationException">Bad arguments or a missing idempotency key; nothing was sent.</exception>
-    /// <exception cref="DominaiteRefundException">The gateway answered with an error code; inspect Code.</exception>
+    /// <exception cref="DominaiteRefundException">The gateway answered with an error code, e.g. <c>PAYMENT_NOT_FOUND</c> for a payment of the kind your key does not refund; inspect Code.</exception>
     /// <exception cref="DominaiteAuthException">Wrong credentials, bad signature, clock off, IP not allowlisted.</exception>
-    /// <exception cref="DominaitePermissionException">HTTP 403: the key does not have the scope this route needs.</exception>
+    /// <exception cref="DominaitePermissionException">HTTP 403 <c>INSUFFICIENT_SCOPE</c>: the key can call no refund route (a reporting key). Payments keys and terminal keys can.</exception>
     /// <exception cref="DominaiteRateLimitException">HTTP 429: wait, then retry with the same idempotency key.</exception>
     /// <exception cref="DominaiteApiException">An unexpected response.</exception>
     /// <exception cref="DominaiteTransportException">Network failure or 5xx; nothing was queued, retry with the same key.</exception>
@@ -654,14 +690,14 @@ public sealed class DominaiteClient : IDisposable
     /// <see cref="DominaiteRefundException"/> with code <c>REFUND_NOT_FOUND</c> is retryable for up
     /// to 60 seconds, after that the id is unknown.
     /// </remarks>
-    /// <param name="transactionId">The payment the refund belongs to.</param>
+    /// <param name="transactionId">The payment the refund belongs to: the id your key refunds with (see <see cref="CreateRefundAsync"/>).</param>
     /// <param name="refundId">The <see cref="Refund.RefundId"/> the create call returned.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <returns>The refund as it stands now.</returns>
     /// <exception cref="DominaiteValidationException">Bad arguments; nothing was sent.</exception>
-    /// <exception cref="DominaiteRefundException">The gateway answered with an error code; inspect Code.</exception>
+    /// <exception cref="DominaiteRefundException">The gateway answered with an error code, e.g. <c>PAYMENT_NOT_FOUND</c> for a payment of the kind your key does not refund; inspect Code.</exception>
     /// <exception cref="DominaiteAuthException">Wrong credentials, bad signature, clock off, IP not allowlisted.</exception>
-    /// <exception cref="DominaitePermissionException">HTTP 403: the key does not have the scope this route needs.</exception>
+    /// <exception cref="DominaitePermissionException">HTTP 403 <c>INSUFFICIENT_SCOPE</c>: the key can call no refund route (a reporting key). Payments keys and terminal keys can.</exception>
     /// <exception cref="DominaiteRateLimitException">HTTP 429: wait, then retry with the same idempotency key.</exception>
     /// <exception cref="DominaiteApiException">An unexpected response.</exception>
     /// <exception cref="DominaiteTransportException">Network failure or 5xx; retry.</exception>
@@ -689,13 +725,13 @@ public sealed class DominaiteClient : IDisposable
     /// Read <see cref="RefundList.RefundableAmount"/> before a partial refund. A payment without
     /// refunds gives an empty list.
     /// </remarks>
-    /// <param name="transactionId">The payment: the id a checkout session or a charge returned.</param>
+    /// <param name="transactionId">The payment: the id your key refunds with (see <see cref="CreateRefundAsync"/>).</param>
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <returns>The refunds and the two totals.</returns>
     /// <exception cref="DominaiteValidationException">Bad arguments; nothing was sent.</exception>
-    /// <exception cref="DominaiteRefundException">The gateway answered with an error code, e.g. <c>PAYMENT_NOT_FOUND</c> for an unknown or foreign payment; inspect Code.</exception>
+    /// <exception cref="DominaiteRefundException">The gateway answered with an error code, e.g. <c>PAYMENT_NOT_FOUND</c> for a payment of the kind your key does not refund (a payments key sees online payments, a terminal key sees terminal sales); inspect Code.</exception>
     /// <exception cref="DominaiteAuthException">Wrong credentials, bad signature, clock off, IP not allowlisted.</exception>
-    /// <exception cref="DominaitePermissionException">HTTP 403: the key does not have the scope this route needs.</exception>
+    /// <exception cref="DominaitePermissionException">HTTP 403 <c>INSUFFICIENT_SCOPE</c>: the key can call no refund route (a reporting key). Payments keys and terminal keys can.</exception>
     /// <exception cref="DominaiteRateLimitException">HTTP 429: wait, then call again.</exception>
     /// <exception cref="DominaiteApiException">An unexpected response.</exception>
     /// <exception cref="DominaiteTransportException">Network failure or 5xx; retry.</exception>
@@ -711,6 +747,154 @@ public sealed class DominaiteClient : IDisposable
         // header.
         return await this.CallAsync(Call.Read(path), reply => reply.ReadRefundList(), cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Starts a card payment on one of your terminals from your register. Answers the new payment,
+    /// status <c>pending</c> (HTTP 201), or the same payment on a replay (HTTP 200).
+    /// </summary>
+    /// <remarks>
+    /// Nothing is charged yet: the Dominaite POS app on the terminal has 90 seconds to take the
+    /// request, then the customer pays on the terminal. Follow it with
+    /// <see cref="WaitForTerminalPaymentAsync"/>. It needs a terminal key (scope
+    /// <c>terminal-payments</c>). The idempotency key is required and signed: derive it from your
+    /// sale (the receipt or basket id), never per attempt. The same key with the same body answers
+    /// the same payment and never starts a second one, so the client retries this call after a
+    /// network failure or a 5xx, including a 503 <c>SERVICE_UNAVAILABLE</c>, with the same key. A new key
+    /// always starts a new payment. The exception is the route's own 503 <c>IDENTITY_UNAVAILABLE</c>: it
+    /// is never sent again, the request was cancelled, and a new attempt needs a new key. A 409 such as <c>TERMINAL_BUSY</c> is never retried by
+    /// the client.
+    /// </remarks>
+    /// <param name="request">The terminal, the amount in minor units, the currency and the idempotency key.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>The payment as created.</returns>
+    /// <exception cref="DominaiteValidationException">Bad arguments or a missing idempotency key; nothing was sent.</exception>
+    /// <exception cref="DominaiteTerminalPaymentException">The gateway answered with a terminal payment code; inspect Code.</exception>
+    /// <exception cref="DominaitePermissionException">HTTP 403: <c>INSUFFICIENT_SCOPE</c>, or <c>TERMINAL_PAYMENTS_NOT_ENABLED</c> when the location has not switched terminal payments on.</exception>
+    /// <exception cref="DominaiteAuthException">Wrong credentials, bad signature, clock off, IP not allowlisted.</exception>
+    /// <exception cref="DominaiteRateLimitException">HTTP 429: wait, then retry with the same idempotency key.</exception>
+    /// <exception cref="DominaiteApiException">An unexpected response, or a 404 with no code while terminal payments are off for the platform.</exception>
+    /// <exception cref="DominaiteTransportException">Network failure or 5xx after the client's retries; retry with the same key. Not for <c>IDENTITY_UNAVAILABLE</c>: that is a <see cref="DominaiteTerminalPaymentException"/> and needs a new key.</exception>
+    public async Task<TerminalPayment> CreateTerminalPaymentAsync(
+        TerminalPaymentRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var idempotencyKey = IdempotencyKeys.Validate(request.IdempotencyKey);
+        var body = SerializeBody(request);
+
+        return await this.CallAsync(Call.Write(HttpMethod.Post, TerminalPaymentsPath, body, idempotencyKey), reply => reply.ReadTerminalPayment(), cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Reads one terminal payment. With <paramref name="waitSeconds"/> the answer is held until the
+    /// status is final, or until the wait ends with the status as it is then.
+    /// </summary>
+    /// <remarks>
+    /// A read with a wait is not cut by <see cref="DominaiteClientOptions.Timeout"/>: that attempt
+    /// waits at least the wait plus 10 seconds. This holds when the SDK builds its own HttpClient; a
+    /// client you pass keeps its own timeout. Only a read carries
+    /// <see cref="TerminalPayment.Transaction"/>, and only once it is linked. An unrecognised status
+    /// comes back as sent. The query is not part of the signed path.
+    /// </remarks>
+    /// <param name="id">The <see cref="TerminalPayment.Id"/> the create call returned.</param>
+    /// <param name="waitSeconds">A whole number from 0 to 25, or null to read at once.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>The payment as it stands now.</returns>
+    /// <exception cref="DominaiteValidationException">Bad arguments; nothing was sent.</exception>
+    /// <exception cref="DominaiteTerminalPaymentException"><c>TERMINAL_PAYMENT_NOT_FOUND</c> (404) for an id that is not yours, or at another location than your key's.</exception>
+    /// <exception cref="DominaitePermissionException">HTTP 403: the key does not have the <c>terminal-payments</c> scope.</exception>
+    /// <exception cref="DominaiteAuthException">Wrong credentials, bad signature, clock off, IP not allowlisted.</exception>
+    /// <exception cref="DominaiteRateLimitException">HTTP 429: wait, then call again.</exception>
+    /// <exception cref="DominaiteApiException">An unexpected response.</exception>
+    /// <exception cref="DominaiteTransportException">Network failure or 5xx; retry.</exception>
+    public async Task<TerminalPayment> GetTerminalPaymentAsync(
+        string id,
+        int? waitSeconds = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+
+        var path = $"{TerminalPaymentsPath}/{NormalizeTerminalPaymentId(id)}";
+        if (waitSeconds is < 0 or > TerminalPaymentMaxWaitSeconds)
+        {
+            throw new DominaiteValidationException($"waitSeconds must be a whole number from 0 to {TerminalPaymentMaxWaitSeconds}");
+        }
+
+        // GET signs the path WITHOUT the query string, an EMPTY idempotency key and an EMPTY body.
+        var call = waitSeconds is { } seconds
+            ? Call.Read(path, $"waitSeconds={seconds.ToString(CultureInfo.InvariantCulture)}", TimeSpan.FromSeconds(seconds) + LongPollMargin)
+            : Call.Read(path);
+        return await this.CallAsync(call, reply => reply.ReadTerminalPayment(), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Reads a terminal payment with the 25 second long poll, again and again, until its status is
+    /// final (<see cref="TerminalPaymentStatuses.Final"/>), and returns that payment.
+    /// </summary>
+    /// <remarks>
+    /// A final status is a result, never an exception: <c>approved</c>, <c>declined</c>,
+    /// <c>cancelled</c>, <c>expired</c> and <c>unknown</c> all return. <c>unknown</c> means the
+    /// terminal may have charged the card and we do not know yet: do not charge the customer again by
+    /// any other way until you know, and read it again later with
+    /// <see cref="GetTerminalPaymentAsync"/>. The limit is checked between reads, so one read can run
+    /// past it: a long poll holds up to 25 seconds, and the client's retries on a network error or a
+    /// 5xx add more. If the limit passes first, the last payment read is returned with a status that
+    /// is not final: check <see cref="TerminalPayment.IsFinal"/> before you act on it. A status this SDK
+    /// does not know counts as not final. An exception thrown here does not mean the payment failed:
+    /// it may still be live on the terminal. Read it again, and never start a second one for the
+    /// sale. Cancelling <paramref name="cancellationToken"/> ends the wait with an
+    /// <see cref="OperationCanceledException"/>.
+    /// </remarks>
+    /// <param name="id">The <see cref="TerminalPayment.Id"/> the create call returned.</param>
+    /// <param name="giveUpAfter">
+    /// The overall limit. Defaults to 400 seconds: the 90 seconds a terminal app has to take the
+    /// request, the 300 seconds it has for the result, and a margin. Zero reads once. The limit is
+    /// checked between reads, so one read can run past it.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the wait, the read in flight and the pause.</param>
+    /// <returns>The last payment read: final, or not final when the limit passed first.</returns>
+    /// <exception cref="DominaiteValidationException">Bad arguments; nothing was sent.</exception>
+    /// <exception cref="DominaiteTerminalPaymentException"><c>TERMINAL_PAYMENT_NOT_FOUND</c> (404).</exception>
+    /// <exception cref="DominaiteTransportException">Network failure or 5xx on a read, after the client's retries.</exception>
+    public async Task<TerminalPayment> WaitForTerminalPaymentAsync(
+        string id,
+        TimeSpan? giveUpAfter = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+
+        var normalized = NormalizeTerminalPaymentId(id);
+        var limit = giveUpAfter ?? DefaultTerminalPaymentWait;
+        if (limit < TimeSpan.Zero)
+        {
+            throw new DominaiteValidationException("giveUpAfter must be zero or more");
+        }
+
+        var started = this._time.GetTimestamp();
+        for (; ; )
+        {
+            var readStarted = this._time.GetTimestamp();
+            var remaining = limit - this._time.GetElapsedTime(started);
+            var seconds = (int)Math.Min(TerminalPaymentMaxWaitSeconds, Math.Ceiling(Math.Max(0, remaining.TotalSeconds)));
+
+            var payment = await this.GetTerminalPaymentAsync(normalized, seconds, cancellationToken).ConfigureAwait(false);
+
+            var elapsed = this._time.GetElapsedTime(started);
+            if (payment.IsFinal || elapsed >= limit)
+            {
+                return payment;
+            }
+
+            // A read that came back at once without a final status must not turn into a tight loop.
+            if (this._time.GetElapsedTime(readStarted) < TerminalPaymentMinPoll)
+            {
+                var pause = limit - elapsed;
+                await this._sleep(pause < TerminalPaymentMinPoll ? pause : TerminalPaymentMinPoll, cancellationToken).ConfigureAwait(false);
+            }
+        }
     }
 
     /// <summary>
@@ -1151,7 +1335,7 @@ public sealed class DominaiteClient : IDisposable
         {
             try
             {
-                var reply = await this.SendRequestAsync(call.Method, call.Path, call.Query, call.Body, call.IdempotencyKey, cancellationToken)
+                var reply = await this.SendRequestAsync(call.Method, call.Path, call.Query, call.Body, call.IdempotencyKey, call.MinTimeout, cancellationToken)
                     .ConfigureAwait(false);
                 try
                 {
@@ -1221,6 +1405,7 @@ public sealed class DominaiteClient : IDisposable
         string query,
         string body,
         string idempotencyKey,
+        TimeSpan? minTimeout,
         CancellationToken cancellationToken)
     {
         var timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
@@ -1266,7 +1451,7 @@ public sealed class DominaiteClient : IDisposable
         string? requestId = null;
         try
         {
-            return await this.ExchangeAsync(message, cancellationToken, (status, id) =>
+            return await this.ExchangeAsync(message, minTimeout, cancellationToken, (status, id) =>
             {
                 debugStatus = status;
                 requestId = id;
@@ -1284,24 +1469,47 @@ public sealed class DominaiteClient : IDisposable
     /// </summary>
     private async Task<ApiReply> ExchangeAsync(
         HttpRequestMessage message,
+        TimeSpan? minTimeout,
         CancellationToken cancellationToken,
         Action<int, string?> answered)
     {
         HttpResponseMessage response;
+
+        // The timeout of the client the SDK built is applied here, per attempt, so one call can
+        // have longer. A client you passed keeps its own Timeout.
+        using var attemptSource = this._ownsHttpClient ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken) : null;
+        if (attemptSource is not null && this._timeout != Timeout.InfiniteTimeSpan)
+        {
+            attemptSource.CancelAfter(minTimeout is { } longer && longer > this._timeout ? longer : this._timeout);
+        }
+
         try
         {
-            response = await this._http.SendAsync(message, cancellationToken).ConfigureAwait(false);
+            response = await this._http.SendAsync(message, attemptSource?.Token ?? cancellationToken).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException error) when (cancellationToken.IsCancellationRequested)
         {
+            // The caller's token wins, also when the attempt limit fired close to it. On the
+            // client the SDK built, the exception carries the linked token, so hand the caller
+            // their own back.
+            if (attemptSource is not null)
+            {
+                throw new TaskCanceledException(error.Message, error, cancellationToken);
+            }
+
             throw;
         }
         catch (OperationCanceledException error)
         {
-            // Not the caller's token, so this is the HttpClient timeout.
+            // Not the caller's token, so this is the timeout. The HttpClient raises a
+            // TaskCanceledException that wraps a TimeoutException: keep that chain when the
+            // SDK's own attempt limit fired.
+            var timedOut = attemptSource is null
+                ? error
+                : new TaskCanceledException(error.Message, new TimeoutException("The attempt did not finish within the timeout."), error.CancellationToken);
             throw new DominaiteTransportException(
                 "The Dominaite API did not answer in time; retry with the same idempotency key.",
-                innerException: error);
+                innerException: timedOut);
         }
         catch (HttpRequestException error)
         {
@@ -1682,11 +1890,14 @@ public sealed class DominaiteClient : IDisposable
     /// One call as it gets signed and sent: method, signed path, query, body and idempotency key,
     /// and whether the retry policy may send it again.
     /// </summary>
-    private readonly record struct Call(HttpMethod Method, string Path, string Query, string Body, string IdempotencyKey, bool Retryable)
+    private readonly record struct Call(HttpMethod Method, string Path, string Query, string Body, string IdempotencyKey, bool Retryable, TimeSpan? MinTimeout = null)
     {
-        /// <summary>A GET: an empty body and an empty key. Always safe to send again.</summary>
-        public static Call Read(string path, string query = "")
-            => new(HttpMethod.Get, path, query, string.Empty, string.Empty, Retryable: true);
+        /// <summary>
+        /// A GET: an empty body and an empty key. Always safe to send again. <paramref name="minTimeout"/>
+        /// lifts the per-attempt timeout for this call only.
+        /// </summary>
+        public static Call Read(string path, string query = "", TimeSpan? minTimeout = null)
+            => new(HttpMethod.Get, path, query, string.Empty, string.Empty, Retryable: true, minTimeout);
 
         /// <summary>A DELETE: an empty body and an empty key. Never retried.</summary>
         public static Call Delete(string path)
@@ -1913,6 +2124,43 @@ public sealed class DominaiteClient : IDisposable
         }
 
         /// <summary>
+        /// The terminal payment in <c>data</c> on a success, or the error the answer stands for: a
+        /// <see cref="DominaiteTerminalPaymentException"/> for a 4xx that carries one of the route's
+        /// codes and for the route's own 503 <c>IDENTITY_UNAVAILABLE</c>, the generic rejection for
+        /// everything else (a plain 404, an unlisted code, any other 5xx). A success without a string
+        /// id and a string status is an API error, not a payment with an empty status.
+        /// </summary>
+        public TerminalPayment ReadTerminalPayment()
+        {
+            if (this.Status >= 400)
+            {
+                var code = this.ErrorCode;
+                if (code is not null
+                    && TerminalPaymentErrorCodes.All.Contains(code, StringComparer.Ordinal)
+                    && (this.Status < 500 || (this.Status == 503 && code == TerminalPaymentErrorCodes.IdentityUnavailable)))
+                {
+                    throw new DominaiteTerminalPaymentException(
+                        this.Status,
+                        code,
+                        this.ErrorMessage ?? "The terminal payment request was refused.",
+                        this.Envelope);
+                }
+
+                throw this.Rejection();
+            }
+
+            if (this.Data is not { } data || StringField(data, "id") is null || StringField(data, "status") is null)
+            {
+                throw new DominaiteApiException(this.Status, null, "The Dominaite API answered the terminal payment without a payment body.", this.Envelope);
+            }
+
+            var payment = Deserialize<TerminalPayment>(data, "terminal payment");
+            payment.Raw = data;
+            payment.RequestId = this.RequestId;
+            return payment;
+        }
+
+        /// <summary>
         /// A <see cref="DominaiteStorefrontException"/> when the answer carries one of the
         /// <see cref="ErrorCodes.Storefront"/> codes, else null.
         /// </summary>
@@ -1996,6 +2244,8 @@ public sealed class DominaiteClient : IDisposable
             {
                 PermissionErrorCodes.InsufficientScope =>
                     $"{(message ?? "This API key does not have the scope this route requires").TrimEnd('.')}. Use an API key that has this scope.",
+                PermissionErrorCodes.TerminalPaymentsNotEnabled =>
+                    "Terminal payments are not switched on for this terminal's location. An Owner or Admin of your account switches them on in the location's settings.",
                 PermissionErrorCodes.VerifyOnlyNotEnabled =>
                     "Verify-only sessions are not enabled for this account. We switch it on for your account. Contact Dominaite support to ask for it.",
                 _ => message ?? "This API key is not allowed to make this call (HTTP 403).",
@@ -2124,6 +2374,57 @@ public sealed class DominaiteClient : IDisposable
         }
 
         return normalized;
+    }
+
+    /// <summary>
+    /// A terminal payment id in the lowercase hyphenated form the gateway signs, or a validation
+    /// error.
+    /// </summary>
+    private static string NormalizeTerminalPaymentId(string id)
+    {
+        var normalized = id.Trim().ToLowerInvariant();
+        if (!Guid.TryParseExact(normalized, "D", out _))
+        {
+            throw new DominaiteValidationException(
+                "id must be the TerminalPayment.Id returned by CreateTerminalPaymentAsync");
+        }
+
+        return normalized;
+    }
+
+    /// <summary>
+    /// Validates a terminal payment and returns the exact body bytes that get both signed and sent,
+    /// in contract order: tid, amount, currency, then reference when set, then the extra fields.
+    /// </summary>
+    private static string SerializeBody(TerminalPaymentRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.Tid))
+        {
+            throw new DominaiteValidationException("Tid must be the terminal's TID, a non-empty string");
+        }
+
+        if (request.Tid.EnumerateRunes().Count() > 50)
+        {
+            throw new DominaiteValidationException("Tid must be at most 50 characters");
+        }
+
+        if (request.Amount <= 0)
+        {
+            throw new DominaiteValidationException(
+                "Amount must be a positive integer in MINOR units (e.g. 2500 for 25.00 EUR)");
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Currency) || !CurrencyPattern.IsMatch(request.Currency))
+        {
+            throw new DominaiteValidationException("Currency must be an ISO 4217 code in upper case, e.g. EUR");
+        }
+
+        if (request.Reference is not null && request.Reference.EnumerateRunes().Count() > 64)
+        {
+            throw new DominaiteValidationException("Reference must be at most 64 characters");
+        }
+
+        return SerializeWithExtra(request, request.Extra);
     }
 
     private static string NormalizeRefundId(string refundId)

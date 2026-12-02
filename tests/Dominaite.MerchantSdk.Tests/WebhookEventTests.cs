@@ -62,6 +62,24 @@ public class WebhookEventTests
         => Webhooks.VerifyAndParse(body, Sign(body), Secret, Webhooks.DefaultToleranceSeconds, Timestamp);
 
     [Fact]
+    public void ATerminalSalesPaymentEventCarriesTheTerminalPayment_AndParsesWithoutIt()
+    {
+        var terminalPayment = """{"id":"3f2b8c1e-9a4d-4e6f-8b7a-1c2d3e4f5a6b","reference":"receipt-1042","terminalReference":"TP0123456789ABCDEF"}""";
+        var body = PaymentBody.Replace("\"currency\":\"EUR\"}}", $"\"currency\":\"EUR\",\"terminalPayment\":{terminalPayment}}}}}", StringComparison.Ordinal);
+
+        var sale = Parse(body).Payment!.TerminalPayment!;
+
+        Assert.Equal("3f2b8c1e-9a4d-4e6f-8b7a-1c2d3e4f5a6b", sale.Id);
+        Assert.Equal("receipt-1042", sale.Reference);
+        Assert.Equal("TP0123456789ABCDEF", sale.TerminalReference);
+        Assert.Null(Parse(PaymentBody).Payment!.TerminalPayment);
+
+        // A value of the wrong shape never fails a signed event.
+        var odd = PaymentBody.Replace("\"currency\":\"EUR\"}}", "\"currency\":\"EUR\",\"terminalPayment\":7}}", StringComparison.Ordinal);
+        Assert.Null(Parse(odd).Payment!.TerminalPayment);
+    }
+
+    [Fact]
     public void TheEnvelopeCarriesApiVersionAndCreatedAt()
     {
         var evt = Parse(PaymentBody);

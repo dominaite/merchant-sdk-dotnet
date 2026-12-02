@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.8.0 (unreleased)
+
+### Added
+
+- Register payments (terminal payments): `CreateTerminalPaymentAsync`, `GetTerminalPaymentAsync` and
+  `WaitForTerminalPaymentAsync`. They need a register key with the `terminal-payments` scope.
+  `WaitForTerminalPaymentAsync` reads with the 25 second long poll until the status is final, and
+  returns on every final status, `unknown` included. `unknown` means the card may be charged: do
+  not charge again, read the payment again later. An answer with no `id` or no string `status`
+  throws `DominaiteApiException`.
+- `TerminalPaymentStatuses` (`All`, `Final`), `TerminalPaymentErrorCodes`,
+  `DominaiteTerminalPaymentException` and `TerminalPayment.IsFinal`. The statuses are separate from
+  the checkout statuses. Do not use `CheckoutStatus.IsPaid`, `IsTerminal` or `TransactionStatuses`
+  for a terminal payment (`cancelled` is in both lists): use `TerminalPaymentStatuses.Final`.
+- `PaymentEventData.TerminalPayment` on the `payment.succeeded` and `payment.failed` webhook data.
+- A 403 `TERMINAL_PAYMENTS_NOT_ENABLED` is a `DominaitePermissionException` with a message that says
+  where to switch terminal payments on.
+
+### Changed
+
+- A terminal key refunds the terminal sales its own terminal payments started, through
+  `TerminalPayment.Transaction.Id`. The `PAYMENT_NOT_FOUND` text says which payments each key sees.
+- The client the SDK builds now applies `DominaiteClientOptions.Timeout` itself, per attempt, so a
+  terminal payment read with a wait can outlast it. The timeout behaves as before for every other
+  call. A client you pass in `HttpClient` keeps its own timeout.
+
 ## 0.7.0
 
 ### Breaking
