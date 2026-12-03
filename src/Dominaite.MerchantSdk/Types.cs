@@ -560,6 +560,8 @@ public sealed class CheckoutStatus
     /// False while the payment can still change, true once it cannot.
     /// </summary>
     /// <remarks>
+    /// This is for online payments. For a terminal payment (register payment) use
+    /// <see cref="TerminalPayment.IsFinal"/> or <see cref="TerminalPaymentStatuses.Final"/> instead.
     /// <c>pending</c>, <c>processing</c>, <c>requires_capture</c> and <c>disputed</c> are not
     /// terminal. A dispute resolves later, so keep watching it; <see cref="IsPaid"/> is false for
     /// it too, although the money did move. An unrecognised status is also reported as NOT
@@ -915,7 +917,9 @@ public sealed class PaymentMethodCharge
 
     /// <summary>
     /// False while the charge can still change, true once it cannot. An unrecognised status is
-    /// reported as NOT terminal, so a status the API adds later keeps you polling.
+    /// reported as NOT terminal, so a status the API adds later keeps you polling. This is for
+    /// stored-card charges: for a terminal payment (register payment) use
+    /// <see cref="TerminalPayment.IsFinal"/> or <see cref="TerminalPaymentStatuses.Final"/> instead.
     /// </summary>
     [JsonIgnore]
     public bool IsTerminal => this.Status switch

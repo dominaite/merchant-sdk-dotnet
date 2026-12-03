@@ -175,8 +175,15 @@ public static class PermissionErrorCodes
     /// </summary>
     public const string VerifyOnlyNotEnabled = "VERIFY_ONLY_NOT_ENABLED";
 
+    /// <summary>
+    /// HTTP 403 on terminal payment create: terminal payments are not switched on for the
+    /// terminal's location. An Owner or Admin of your account switches them on in the location's
+    /// settings. Nothing was created.
+    /// </summary>
+    public const string TerminalPaymentsNotEnabled = "TERMINAL_PAYMENTS_NOT_ENABLED";
+
     /// <summary>Every 403 code above.</summary>
-    public static IReadOnlyList<string> All { get; } = [InsufficientScope, VerifyOnlyNotEnabled];
+    public static IReadOnlyList<string> All { get; } = [InsufficientScope, VerifyOnlyNotEnabled, TerminalPaymentsNotEnabled];
 }
 
 /// <summary>
@@ -187,7 +194,9 @@ public static class PermissionErrorCodes
 /// <see cref="DominaiteException.Code"/> is one of <see cref="PermissionErrorCodes"/>.
 /// <c>INSUFFICIENT_SCOPE</c>: use an API key that has the scope the message names.
 /// <c>VERIFY_ONLY_NOT_ENABLED</c>: verify-only sessions are off for your account. We switch it on
-/// for your account; ask Dominaite support.
+/// for your account; ask Dominaite support. <c>TERMINAL_PAYMENTS_NOT_ENABLED</c>: terminal payments
+/// are off for the terminal's location; an Owner or Admin of your account switches them on in the
+/// location's settings.
 /// </remarks>
 public sealed class DominaitePermissionException : DominaiteException
 {
@@ -894,7 +903,11 @@ public sealed class DominaiteRevokeException : DominaiteException
 /// </summary>
 public static class RefundErrorCodes
 {
-    /// <summary>HTTP 404: no card-not-present payment with this id under your account.</summary>
+    /// <summary>
+    /// HTTP 404: no payment of the kind your key refunds with this id under your account. A
+    /// payments key sees online payments only. A terminal key sees only the sales its own
+    /// terminal payments started, and only once the terminal payment shows a transaction.
+    /// </summary>
     public const string PaymentNotFound = "PAYMENT_NOT_FOUND";
 
     /// <summary>
