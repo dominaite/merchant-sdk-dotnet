@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `CheckoutSessionRequest.SkipPayerFields`: payer fields the checkout widget must not ask for
+  (`firstName`, `lastName`, `phone`, `address`, `city`, `postalCode`, `state`). Null is omitted
+  from the body. The SDK does not check the values: the API refuses any other value with a 400
+  `INVALID_SELECTION`.
+
+### Changed
+
+- Docs only: `SaveCard = false` now also hides the checkout's save-card checkbox, so the payer is
+  never offered card saving. `SaveCard = true` pre-ticks and hides it. Leave it null for a one-off
+  payment where the checkout shows the checkbox.
+
 ## 0.7.0
 
 ### Breaking

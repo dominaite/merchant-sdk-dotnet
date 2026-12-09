@@ -164,6 +164,43 @@ public class PaymentMethodTests
     }
 
     [Fact]
+    public async Task SkipPayerFieldsIsSentInOrderUnderItsWireName()
+    {
+        using var server = new MockServer(Reply.Enveloped(SessionPayload));
+        using var client = ClientFor(server);
+
+        await client.CreateCheckoutSessionAsync(new CheckoutSessionRequest
+        {
+            Amount = 2500,
+            Currency = "EUR",
+            OrderReference = "order-1042",
+            SkipPayerFields = ["phone", "firstName", "postalCode"],
+            IdempotencyKey = "00000000-0000-4000-8000-000000000001",
+        });
+
+        Assert.Equal(
+            """{"amount":2500,"currency":"EUR","orderReference":"order-1042","skipPayerFields":["phone","firstName","postalCode"]}""",
+            server.LastRequest.Body);
+    }
+
+    [Fact]
+    public async Task ASessionWithoutSkipPayerFieldsOmitsTheKey()
+    {
+        using var server = new MockServer(Reply.Enveloped(SessionPayload));
+        using var client = ClientFor(server);
+
+        await client.CreateCheckoutSessionAsync(new CheckoutSessionRequest
+        {
+            Amount = 2500,
+            Currency = "EUR",
+            OrderReference = "order-1042",
+            IdempotencyKey = "00000000-0000-4000-8000-000000000001",
+        });
+
+        Assert.DoesNotContain("skipPayerFields", server.LastRequest.Body);
+    }
+
+    [Fact]
     public async Task GetStatusCarriesTheStoredPaymentMethod()
     {
         using var server = new MockServer(StatusWithMethod("active"));
