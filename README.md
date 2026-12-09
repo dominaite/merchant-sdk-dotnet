@@ -122,6 +122,18 @@ var session = await client.CreateCheckoutSessionAsync(new CheckoutSessionRequest
 billing address (`Address`, `City`, `PostalCode`, and `State` for the United States, Canada and
 Australia). The widget does not ask the payer for a field that you send.
 
+To hide payer fields that you do not have, list them in `SkipPayerFields`:
+
+```csharp
+SkipPayerFields = ["phone", "address", "city", "postalCode", "state"],
+```
+
+Allowed values: `firstName`, `lastName`, `phone`, `address`, `city`, `postalCode`, `state`. The SDK
+sends the list as you give it and does not check it. Any other value is a 400 `INVALID_SELECTION`
+on `skipPayerFields`. Email cannot be skipped on a card payment: send `Customer.Email`, or the
+widget asks for it. With all seven listed and `Customer.Email` sent, the widget asks only for the
+card. Card fields never ask for these. Null is omitted from the body.
+
 A runnable version is in `examples/CreateSession`, using the same three environment variables:
 
 ```sh
@@ -433,6 +445,11 @@ var session = await client.CreateCheckoutSessionAsync(new CheckoutSessionRequest
     IdempotencyKey = IdempotencyKeys.ForOrder("checkout", "order-1042", 2500, "EUR"),
 });
 ```
+
+`SaveCard = true` says the cardholder agreed on your page, so the checkout's own save-card
+checkbox is pre-ticked and hidden. `SaveCard = false` makes a one-off payment and hides that
+checkbox, so the payer is never offered card saving. Leave it null for a one-off payment where the
+checkout shows the checkbox. It is forced on when `AgreementId` is set.
 
 Once that session is paid, `GetStatusAsync` carries a `StoredPaymentMethod`: an id, the brand,
 the last four digits, the expiry and a status (`active`, `revoked`, `expired` or `retired`).
