@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- The SDK knows the error code `UNSUPPORTED_API_VERSION` (400, not retried), from contract
+  version 2026-10-17. See `ErrorCodes.UnsupportedApiVersion` and `ErrorCodes.Versioning`.
+
 ## 0.8.0
 
 ### Added

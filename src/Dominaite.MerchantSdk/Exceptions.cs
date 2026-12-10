@@ -365,6 +365,13 @@ public static class ErrorCodes
     /// </summary>
     public const string MerchantApiUnavailable = "MERCHANT_API_UNAVAILABLE";
 
+    /// <summary>
+    /// HTTP 400: the <c>Dominaite-Version</c> request header names a version the API does not know.
+    /// Nothing ran. <c>error.params</c> carries <c>requested</c> and <c>supported</c>. Not retryable:
+    /// the same header fails again. The SDK sends no such header, so you see this only from your own HTTP code.
+    /// </summary>
+    public const string UnsupportedApiVersion = "UNSUPPORTED_API_VERSION";
+
     /// <summary>Session refusal: the <c>agreementId</c> names no agreement of yours.</summary>
     public const string AgreementNotFound = "AGREEMENT_NOT_FOUND";
 
@@ -456,6 +463,11 @@ public static class ErrorCodes
         StorefrontInactive,
         StorefrontNotWhitelisted,
     ];
+
+    /// <summary>
+    /// The codes the integration contract lists under <c>versioning</c>. HTTP 400, never retryable.
+    /// </summary>
+    public static IReadOnlyList<string> Versioning { get; } = [UnsupportedApiVersion];
 }
 
 /// <summary>

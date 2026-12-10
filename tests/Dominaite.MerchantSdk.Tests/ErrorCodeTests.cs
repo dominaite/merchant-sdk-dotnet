@@ -61,6 +61,7 @@ public class ErrorCodeTests
         Assert.Equal(Codes("idempotency"), ErrorCodes.Idempotency);
         Assert.Equal(Codes("transient"), ErrorCodes.Transient);
         Assert.Equal(Codes("validation"), ValidationErrorCodes.Fields);
+        Assert.Equal(Codes("versioning"), ErrorCodes.Versioning);
     }
 
     [Fact]
