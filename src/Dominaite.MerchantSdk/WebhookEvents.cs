@@ -247,6 +247,15 @@ public sealed class PaymentEventData
     /// </remarks>
     public string? DeclineClass { get; set; }
 
+    /// <summary>
+    /// On a payment taken on a terminal that you started with
+    /// <see cref="DominaiteClient.CreateTerminalPaymentAsync"/>: which terminal payment it was.
+    /// Null on every other event, so check it before you read it. A value with an unexpected shape
+    /// reads as null and never fails a signed event; <see cref="Raw"/> keeps it as sent.
+    /// </summary>
+    [JsonConverter(typeof(TolerantTerminalPaymentConverter))]
+    public PaymentEventTerminalPayment? TerminalPayment { get; set; }
+
     /// <summary>The <c>data</c> object as sent, for fields this class does not model yet.</summary>
     [JsonIgnore]
     public JsonElement Raw { get; set; }
@@ -469,6 +478,74 @@ internal sealed class TolerantPaymentMethodConverter : JsonConverter<ChargeEvent
         writer.WriteStartObject();
         writer.WriteString("brand", value.Brand);
         writer.WriteString("last4", value.Last4);
+        writer.WriteEndObject();
+    }
+}
+
+/// <summary>
+/// The <c>terminalPayment</c> object of a <c>payment.*</c> event
+/// (<see cref="PaymentEventData.TerminalPayment"/>).
+/// </summary>
+public sealed class PaymentEventTerminalPayment
+{
+    /// <summary>The same id as on the terminal payment's read (<see cref="TerminalPayment.Id"/>).</summary>
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>The reference your register sent with the terminal payment. Null when it sent none.</summary>
+    public string? Reference { get; set; }
+
+    /// <summary>TP and 16 characters: the invoice number the terminal used for the sale.</summary>
+    public string? TerminalReference { get; set; }
+}
+
+/// <summary>
+/// Reads <c>terminalPayment</c> so that an unexpected shape never fails a signed event: a value
+/// that is not an object reads as null, and a field that is not a string reads as null.
+/// </summary>
+internal sealed class TolerantTerminalPaymentConverter : JsonConverter<PaymentEventTerminalPayment?>
+{
+    public override PaymentEventTerminalPayment? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        using var document = JsonDocument.ParseValue(ref reader);
+        var value = document.RootElement;
+        if (value.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var terminalPayment = new PaymentEventTerminalPayment();
+        foreach (var property in value.EnumerateObject())
+        {
+            var text = property.Value.ValueKind == JsonValueKind.String ? property.Value.GetString() : null;
+            if (string.Equals(property.Name, "id", StringComparison.OrdinalIgnoreCase))
+            {
+                terminalPayment.Id = text ?? string.Empty;
+            }
+            else if (string.Equals(property.Name, "reference", StringComparison.OrdinalIgnoreCase))
+            {
+                terminalPayment.Reference = text;
+            }
+            else if (string.Equals(property.Name, "terminalReference", StringComparison.OrdinalIgnoreCase))
+            {
+                terminalPayment.TerminalReference = text;
+            }
+        }
+
+        return terminalPayment;
+    }
+
+    public override void Write(Utf8JsonWriter writer, PaymentEventTerminalPayment? value, JsonSerializerOptions options)
+    {
+        if (value is null)
+        {
+            writer.WriteNullValue();
+            return;
+        }
+
+        writer.WriteStartObject();
+        writer.WriteString("id", value.Id);
+        writer.WriteString("reference", value.Reference);
+        writer.WriteString("terminalReference", value.TerminalReference);
         writer.WriteEndObject();
     }
 }

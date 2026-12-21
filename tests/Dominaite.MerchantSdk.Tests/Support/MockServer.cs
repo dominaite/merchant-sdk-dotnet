@@ -13,6 +13,9 @@ public sealed class Reply
 
     public Dictionary<string, string> Headers { get; init; } = [];
 
+    /// <summary>How long the server holds the answer back, like a long poll.</summary>
+    public TimeSpan Delay { get; init; } = TimeSpan.Zero;
+
     /// <summary>A 200 carrying a payload inside the gateway envelope.</summary>
     public static Reply Enveloped(string payload)
         => new() { Status = 200, Body = $"{{\"success\":true,\"data\":{payload}}}" };
@@ -194,6 +197,11 @@ public sealed class MockServer : IDisposable
                 reply = this._replies.Count > 0
                     ? this._replies.Dequeue()
                     : Reply.Raw(500, "{\"success\":false}");
+            }
+
+            if (reply.Delay > TimeSpan.Zero)
+            {
+                await Task.Delay(reply.Delay).ConfigureAwait(false);
             }
 
             context.Response.StatusCode = reply.Status;

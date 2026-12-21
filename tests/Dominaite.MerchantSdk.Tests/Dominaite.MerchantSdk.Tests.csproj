@@ -28,6 +28,11 @@
       .github/workflows/contract-drift.yml. WireContractTests pins the SDK's enumerations to it.
     -->
     <None Include="merchant-api-wire-contract.json" CopyToOutputDirectory="PreserveNewest" />
+    <!--
+      The terminalPayments block of the live integration contract (jq -S '.data.terminalPayments'),
+      byte-identical to the copy in the other SDKs. TerminalPaymentTests pins the constants to it.
+    -->
+    <None Include="terminal-payments-contract.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

@@ -24,9 +24,14 @@ public sealed class DominaiteClientOptions
     /// </remarks>
     public string? BaseUrl { get; set; }
 
-    /// <summary>The timeout for one attempt. Defaults to 45 seconds.</summary>
+    /// <summary>
+    /// The timeout for one attempt. Defaults to 45 seconds. The limit applies to each attempt, a terminal payment read with wait seconds uses at least the wait plus 10 seconds for that attempt, and an HttpClient you pass keeps its own Timeout, which can then cut a long poll.
+    /// </summary>
     /// <remarks>
-    /// The timeout applies to each attempt, not to the whole call. With retries, one call can wait
+    /// A terminal payment read with a wait (<see cref="DominaiteClient.GetTerminalPaymentAsync"/>
+    /// and <see cref="DominaiteClient.WaitForTerminalPaymentAsync"/>) is not cut by this value: that
+    /// attempt waits at least the wait plus 10 seconds. This holds only when the SDK builds its own
+    /// HttpClient. The timeout applies to each attempt, not to the whole call. With retries, one call can wait
     /// up to (<see cref="MaxRetries"/> + 1) x <see cref="Timeout"/>, plus the waits between
     /// attempts.
     /// </remarks>
@@ -49,6 +54,9 @@ public sealed class DominaiteClientOptions
 
     /// <summary>The wait between attempts. Tests replace it to run without real waits.</summary>
     internal Func<TimeSpan, CancellationToken, Task>? Sleep { get; set; }
+
+    /// <summary>The clock of the terminal payment wait. Tests replace it to run without real waits.</summary>
+    internal TimeProvider? TimeProvider { get; set; }
 
     /// <summary>A random number in [0, 1) for the jitter. Tests replace it to pin the waits.</summary>
     internal Func<double>? Random { get; set; }
@@ -89,6 +97,10 @@ public sealed class DominaiteClientOptions
     /// <see cref="Timeout"/>.
     /// </summary>
     /// <remarks>
+    /// The SDK cannot lengthen the timeout of an HttpClient you pass. A terminal payment read with a
+    /// wait holds the answer for up to 25 seconds, so set that client's <c>Timeout</c> to at least
+    /// 35 seconds, or to <c>Timeout.InfiniteTimeSpan</c>. A shorter timeout ends the wait with a
+    /// <see cref="DominaiteTransportException"/>.
     /// Configure its handler with <c>AllowAutoRedirect = false</c>. The Dominaite API never
     /// redirects, and a handler that follows a 3xx would replay your signed request at whatever
     /// host the redirect names. The client the SDK builds for itself already refuses to follow
