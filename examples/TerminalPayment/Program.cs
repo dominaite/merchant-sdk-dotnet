@@ -29,7 +29,8 @@ try
         Amount = amount,
         Currency = args[2],
         Reference = receipt,
-        IdempotencyKey = IdempotencyKeys.ForOrder("terminal", receipt, amount, args[2]),
+        // The order id carries the attempt: -a1 is attempt 1 of this sale, a new attempt is -a2.
+        IdempotencyKey = IdempotencyKeys.ForOrder("terminal", $"{receipt}-a1", amount, args[2]),
     });
     Console.WriteLine($"started: {payment.Id} {payment.Status}");
 
