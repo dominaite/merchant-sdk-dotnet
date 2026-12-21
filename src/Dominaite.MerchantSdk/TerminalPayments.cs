@@ -356,6 +356,14 @@ public sealed class TerminalPayment
     /// </summary>
     public TerminalPaymentTransaction? Transaction { get; set; }
 
+    /// <summary>
+    /// Set on <c>cancelled</c> only: the code the create answered, such as
+    /// <c>TERMINAL_PAYMENT_NO_DEVICE</c>, <c>TERMINAL_PAYMENT_MULTIPLE_DEVICES</c>,
+    /// <c>TERMINAL_PAYMENT_DEVICE_OFFLINE</c> or <c>IDENTITY_UNAVAILABLE</c>. Null when the gateway
+    /// sent none. Read it as text: a code added later is passed on as it came.
+    /// </summary>
+    public string? CancelReason { get; set; }
+
     /// <summary>The unwrapped payment object as the gateway sent it, for fields this class does not model yet.</summary>
     [JsonIgnore]
     public JsonElement Raw { get; set; }

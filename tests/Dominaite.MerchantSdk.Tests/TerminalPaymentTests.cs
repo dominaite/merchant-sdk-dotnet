@@ -161,6 +161,36 @@ public class TerminalPaymentTests
     }
 
     [Fact]
+    public async Task ACancelledPaymentExposesItsCancelReasonOnTheCreateReplayAndRead()
+    {
+        var cancelled = Payment("cancelled", ",\"cancelReason\":\"TERMINAL_PAYMENT_DEVICE_OFFLINE\"");
+        var rig = Script((201, cancelled), (200, cancelled), (200, cancelled));
+
+        var created = await rig.Client.CreateTerminalPaymentAsync(Sale());
+        var replay = await rig.Client.CreateTerminalPaymentAsync(Sale());
+        var read = await rig.Client.GetTerminalPaymentAsync(PaymentId);
+
+        Assert.Equal("TERMINAL_PAYMENT_DEVICE_OFFLINE", created.CancelReason);
+        Assert.Equal("TERMINAL_PAYMENT_DEVICE_OFFLINE", replay.CancelReason);
+        Assert.Equal("TERMINAL_PAYMENT_DEVICE_OFFLINE", read.CancelReason);
+    }
+
+    [Fact]
+    public async Task ACancelReasonThisSdkDoesNotKnowIsPassedOnAndAPaymentWithoutOneGivesNull()
+    {
+        var rig = Script(
+            (200, Payment("cancelled", ",\"cancelReason\":\"SOME_CODE_FROM_LATER\"")),
+            (200, Payment("pending")));
+
+        var unknown = await rig.Client.GetTerminalPaymentAsync(PaymentId);
+        var plain = await rig.Client.GetTerminalPaymentAsync(PaymentId);
+
+        Assert.Equal("SOME_CODE_FROM_LATER", unknown.CancelReason);
+        Assert.True(unknown.IsFinal);
+        Assert.Null(plain.CancelReason);
+    }
+
+    [Fact]
     public async Task AReplayOfTheSameKeySendsTheSameBytes()
     {
         var rig = Script((201, Payment("pending")), (200, Payment("pending")));

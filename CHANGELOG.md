@@ -16,6 +16,7 @@
   `DominaiteTerminalPaymentException` and `TerminalPayment.IsFinal`. The statuses are separate from
   the checkout statuses. Do not use `CheckoutStatus.IsPaid`, `IsTerminal` or `TransactionStatuses`
   for a terminal payment (`cancelled` is in both lists): use `TerminalPaymentStatuses.Final`.
+- `TerminalPayment.CancelReason`: on a cancelled payment, the code the create answered. Null when absent.
 - `PaymentEventData.TerminalPayment` on the `payment.succeeded` and `payment.failed` webhook data.
 - A 403 `TERMINAL_PAYMENTS_NOT_ENABLED` is a `DominaitePermissionException` with a message that says
   where to switch terminal payments on.

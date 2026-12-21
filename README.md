@@ -726,6 +726,7 @@ try
         case TerminalPaymentStatuses.Cancelled: // no app took the request, and none can take it now
             // Read result.Transaction before you take another payment: a payment record
             // that shows a charge wins. A new attempt needs a NEW idempotency key.
+            // result.CancelReason holds the code the create answered, when the gateway sent one.
             break;
         case TerminalPaymentStatuses.Unknown:
             // The terminal may have charged the card. Do NOT charge again by any other way.
@@ -750,6 +751,9 @@ The three calls:
   second one, so the client retries this call after a network failure or a 5xx. The exception is
   a 503 `IDENTITY_UNAVAILABLE`: it is the route's own answer, the client never sends it again,
   and a new attempt needs a new key. A new key always starts a new payment.
+  `TerminalPayment.CancelReason` is set on a cancelled payment only. After `TERMINAL_PAYMENT_DEVICE_OFFLINE` or
+  `IDENTITY_UNAVAILABLE`, start again with a new idempotency key. After `TERMINAL_PAYMENT_NO_DEVICE` or
+  `TERMINAL_PAYMENT_MULTIPLE_DEVICES`, fix the terminal app first.
   `Amount` is minor units, like a checkout session.
 - `GetTerminalPaymentAsync(id, waitSeconds)` reads one payment. `waitSeconds` is a whole number
   from 0 to 25: the answer is held until the status is final, or until the wait ends. A call with
