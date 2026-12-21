@@ -250,9 +250,10 @@ public sealed class TerminalPaymentRequest
     /// never in the body.
     /// </summary>
     /// <remarks>
-    /// Derive it from YOUR sale (the receipt or basket id), for example with
-    /// <see cref="IdempotencyKeys.ForOrder"/> and scope "terminal", never per attempt. The same key
-    /// with the same body answers the same payment and never starts a second one. A new key always
+    /// Derive it from YOUR sale (the receipt or basket id) and its attempt number, for example
+    /// with <see cref="IdempotencyKeys.ForOrder"/> and scope "terminal", never at random per call.
+    /// A retry of the same attempt (network error, 5xx) sends the same key. A new attempt uses the
+    /// next number. The same key with the same body answers the same payment and never starts a second one. A new key always
     /// starts a new payment. Null or blank is rejected before anything is sent.
     /// </remarks>
     [JsonIgnore]

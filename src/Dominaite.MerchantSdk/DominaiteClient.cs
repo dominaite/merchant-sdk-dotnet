@@ -758,7 +758,9 @@ public sealed class DominaiteClient : IDisposable
     /// request, then the customer pays on the terminal. Follow it with
     /// <see cref="WaitForTerminalPaymentAsync"/>. It needs a terminal key (scope
     /// <c>terminal-payments</c>). The idempotency key is required and signed: derive it from your
-    /// sale (the receipt or basket id), never per attempt. The same key with the same body answers
+    /// sale (the receipt or basket id) and its attempt number, never at random per call. A retry of
+    /// the same attempt (network error, 5xx) sends the same key. A new attempt uses the next
+    /// number. The same key with the same body answers
     /// the same payment and never starts a second one, so the client retries this call after a
     /// network failure or a 5xx, including a 503 <c>SERVICE_UNAVAILABLE</c>, with the same key. A new key
     /// always starts a new payment. The exception is the route's own 503 <c>IDENTITY_UNAVAILABLE</c>: it
