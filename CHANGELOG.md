@@ -1,9 +1,11 @@
 # Changelog
 
-## 0.8.0 (unreleased)
+## Unreleased
 
 ### Added
 
+- The SDK knows the error code `UNSUPPORTED_API_VERSION` (400, not retried), from contract
+  version 2026-10-17. See `ErrorCodes.UnsupportedApiVersion` and `ErrorCodes.Versioning`.
 - Register payments (terminal payments): `CreateTerminalPaymentAsync`, `GetTerminalPaymentAsync` and
   `WaitForTerminalPaymentAsync`. They need a register key with the `terminal-payments` scope.
   `WaitForTerminalPaymentAsync` reads with the 25 second long poll until the status is final, and
@@ -25,6 +27,21 @@
 - The client the SDK builds now applies `DominaiteClientOptions.Timeout` itself, per attempt, so a
   terminal payment read with a wait can outlast it. The timeout behaves as before for every other
   call. A client you pass in `HttpClient` keeps its own timeout.
+
+## 0.8.0
+
+### Added
+
+- `CheckoutSessionRequest.SkipPayerFields`: payer fields the checkout widget must not ask for
+  (`firstName`, `lastName`, `phone`, `address`, `city`, `postalCode`, `state`). Null is omitted
+  from the body. The SDK does not check the values: the API refuses any other value with a 400
+  `INVALID_SELECTION`.
+
+### Changed
+
+- Docs only: `SaveCard = false` now also hides the checkout's save-card checkbox, so the payer is
+  never offered card saving. `SaveCard = true` pre-ticks and hides it. Leave it null for a one-off
+  payment where the checkout shows the checkbox.
 
 ## 0.7.0
 

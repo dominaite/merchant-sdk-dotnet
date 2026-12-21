@@ -129,6 +129,18 @@ var session = await client.CreateCheckoutSessionAsync(new CheckoutSessionRequest
 billing address (`Address`, `City`, `PostalCode`, and `State` for the United States, Canada and
 Australia). The widget does not ask the payer for a field that you send.
 
+To hide payer fields that you do not have, list them in `SkipPayerFields`:
+
+```csharp
+SkipPayerFields = ["phone", "address", "city", "postalCode", "state"],
+```
+
+Allowed values: `firstName`, `lastName`, `phone`, `address`, `city`, `postalCode`, `state`. The SDK
+sends the list as you give it and does not check it. Any other value is a 400 `INVALID_SELECTION`
+on `skipPayerFields`. Email cannot be skipped on a card payment: send `Customer.Email`, or the
+widget asks for it. With all seven listed and `Customer.Email` sent, the widget asks only for the
+card. Card fields never ask for these. Null is omitted from the body.
+
 A runnable version is in `examples/CreateSession`, using the same three environment variables:
 
 ```sh
@@ -440,6 +452,11 @@ var session = await client.CreateCheckoutSessionAsync(new CheckoutSessionRequest
     IdempotencyKey = IdempotencyKeys.ForOrder("checkout", "order-1042", 2500, "EUR"),
 });
 ```
+
+`SaveCard = true` says the cardholder agreed on your page, so the checkout's own save-card
+checkbox is pre-ticked and hidden. `SaveCard = false` makes a one-off payment and hides that
+checkbox, so the payer is never offered card saving. Leave it null for a one-off payment where the
+checkout shows the checkbox. It is forced on when `AgreementId` is set.
 
 Once that session is paid, `GetStatusAsync` carries a `StoredPaymentMethod`: an id, the brand,
 the last four digits, the expiry and a status (`active`, `revoked`, `expired` or `retired`).
@@ -1088,7 +1105,7 @@ gave the request, when the API sent one. Quote it to support.
 | `DominaiteRefundException` | `CreateRefundAsync`, `GetRefundAsync` or `ListRefundsAsync` got an error code instead of a refund: 400, 404, 409 or 422. Carries `RawResult`. | Branch on `Code` (see [Refunds](#refunds)). `IsRetryable` is true for `DUPLICATE_REQUEST` and `REFUND_NOT_FOUND`. |
 | `DominaiteTerminalPaymentException` | A terminal payment route got a 4xx with one of `TerminalPaymentErrorCodes`, or the route's own 503 `IDENTITY_UNAVAILABLE`. Carries `RawResult`. | Branch on `Code` (see [Register payments](#register-payments-terminal-payments)). `IsRetryable` is true for `TERMINAL_BUSY`. |
 | `DominaiteRevokeException` | `RevokePaymentMethodAsync` was refused: 502 `UPSTREAM_CONTRACT_ERROR` or 503 `MERCHANT_API_UNAVAILABLE`. Nothing changed. | Retry later on 503; contact support on 502. |
-| `DominaiteApiException` | Any other rejecting or unexpected response, including a 3xx. `Code` carries the API's reason when it sent one, e.g. `IDEMPOTENCY_KEY_REQUIRED` on a 400, `PLAN_NOT_FOUND` on a 404. Carries `RawResult`, the whole envelope: the field errors of a 400 are in `error.validationErrors`. | Inspect `HttpStatus` and `Code`. A 404 from `GetStatusAsync` is an unknown transaction id. |
+| `DominaiteApiException` | Any other rejecting or unexpected response, including a 3xx. `Code` carries the API's reason when it sent one, e.g. `IDEMPOTENCY_KEY_REQUIRED` or `UNSUPPORTED_API_VERSION` on a 400, `PLAN_NOT_FOUND` on a 404. Carries `RawResult`, the whole envelope: the field errors of a 400 are in `error.validationErrors`. | Inspect `HttpStatus` and `Code`. A 404 from `GetStatusAsync` is an unknown transaction id. |
 | `DominaiteValidationException` | Bad arguments (non-positive amount, missing field, missing idempotency key, malformed key id, a currency that is not three upper-case letters, an unset transaction window). | Fix the call; nothing was sent. |
 
 Failures of every call that sends an idempotency key also carry `IdempotencyKey`, so a log line
@@ -1295,7 +1312,7 @@ MIT. See [LICENSE](LICENSE).
 The SDK is 0.x on purpose. A minor release (for example 0.6 to 0.7) can contain a breaking
 change. A patch release (0.6.0 to 0.6.1) does not. `CHANGELOG.md` lists every breaking change
 and what to do about it. Pin the minor version you tested with, for example
-`<PackageReference Include="Dominaite.MerchantSdk" Version="[0.7.0,0.8.0)" />`.
+`<PackageReference Include="Dominaite.MerchantSdk" Version="[0.8.0,0.9.0)" />`.
 
 The SDK needs .NET 8 or later. The package targets `net8.0`.
 

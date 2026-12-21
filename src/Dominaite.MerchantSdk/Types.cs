@@ -81,15 +81,34 @@ public sealed class CheckoutSessionRequest
     public Guid? LocationId { get; set; }
 
     /// <summary>
-    /// Ask the payer to save their card for later off-session charges. Once the session is
-    /// paid, <see cref="CheckoutStatus.StoredPaymentMethod"/> carries the stored method to
-    /// charge with <see cref="DominaiteClient.ChargePaymentMethodAsync"/>.
+    /// <c>true</c> asks the checkout to save the payer's card for later charges you initiate. You
+    /// assert that the cardholder consented on your page: the checkout's own save-card checkbox
+    /// is pre-ticked and hidden. <c>false</c> makes a one-off payment and hides that checkbox, so
+    /// the payer is never offered card saving. Leave it null for a one-off payment where the
+    /// checkout shows the checkbox. It is forced on when <see cref="AgreementId"/> is sent.
     /// </summary>
     /// <remarks>
-    /// Null is omitted from the body, so a request that never sets it sends the exact bytes it
-    /// always did.
+    /// Once the session is paid, <see cref="CheckoutStatus.StoredPaymentMethod"/> carries the
+    /// stored method to charge with <see cref="DominaiteClient.ChargePaymentMethodAsync"/>. Null
+    /// is omitted from the body, so a request that never sets it sends the exact bytes it always
+    /// did.
     /// </remarks>
     public bool? SaveCard { get; set; }
+
+    /// <summary>
+    /// Payer fields the checkout widget must not ask for, even when you do not send them in
+    /// <see cref="Customer"/>. Any of <c>firstName</c>, <c>lastName</c>, <c>phone</c>,
+    /// <c>address</c>, <c>city</c>, <c>postalCode</c> and <c>state</c>.
+    /// </summary>
+    /// <remarks>
+    /// The SDK does not check the values. Any other value is refused with a 400
+    /// <c>INVALID_SELECTION</c> on <c>skipPayerFields</c>. Email cannot be skipped on a card
+    /// payment: send <c>customer.email</c>, or the widget asks for it. Fields you do send are
+    /// hidden anyway, so list only the ones you do not have. With all seven listed and
+    /// <c>customer.email</c> sent, the widget asks only for the card. Widget only: card fields
+    /// never ask for these. Null is omitted from the body.
+    /// </remarks>
+    public IReadOnlyList<string>? SkipPayerFields { get; set; }
 
     /// <summary>
     /// The <c>agr_</c> id of a pending agreement. The session then takes the agreement's first
