@@ -754,6 +754,8 @@ The three calls:
   `TerminalPayment.CancelReason` is set on a cancelled payment only. After `TERMINAL_PAYMENT_DEVICE_OFFLINE` or
   `IDENTITY_UNAVAILABLE`, start again with a new idempotency key. After `TERMINAL_PAYMENT_NO_DEVICE` or
   `TERMINAL_PAYMENT_MULTIPLE_DEVICES`, fix the terminal app first.
+  `Transaction.Status` is the payment record's own status (`succeeded`, `failed`, ...), not a terminal
+  payment status. Never compare it to `approved`.
   `Amount` is minor units, like a checkout session.
 - `GetTerminalPaymentAsync(id, waitSeconds)` reads one payment. `waitSeconds` is a whole number
   from 0 to 25: the answer is held until the status is final, or until the wait ends. A call with
@@ -794,12 +796,13 @@ When a route refuses the request, the SDK throws `DominaiteTerminalPaymentExcept
 | `TERMINAL_BUSY` | 409 | Another request on this terminal is pending or claimed. Read your own earlier attempt, or retry with the **same** key once it ended, for at most 390 seconds. `IsRetryable` is true. |
 | `TERMINAL_NOT_FOUND` | 404 | No terminal of yours with this TID, or at another location than your key. |
 | `TERMINAL_NOT_IN_POS_MODE` | 409 | The terminal does not take payments from the Dominaite POS app. |
-| `TERMINAL_PAYMENT_CURRENCY_MISMATCH` | 422 | The currency is not the one the terminal takes. |
-| `TERMINAL_PAYMENT_NO_DEVICE`, `TERMINAL_PAYMENT_MULTIPLE_DEVICES`, `TERMINAL_PAYMENT_DEVICE_OFFLINE` | 409 | The app cannot take the request. It was created and cancelled. Fix the cause, then use a **new** key. |
-| `IDENTITY_UNAVAILABLE` | 503 | The terminal could not be reached. The request was cancelled. Use a **new** key. The client does not retry it. |
-| `TERMINAL_PAYMENT_NOT_FOUND` | 404 | Read only: no payment with this id under your account. |
+| `TERMINAL_PAYMENT_CURRENCY_MISMATCH` | 422 | The currency is not the one the terminal takes, or the terminal's currency is not known yet. |
+| `TERMINAL_PAYMENT_NO_DEVICE`, `TERMINAL_PAYMENT_MULTIPLE_DEVICES` | 409 | The app cannot take the request. It was created and cancelled, and the same key replays it. Fix the cause, then use a **new** key. |
+| `TERMINAL_PAYMENT_DEVICE_OFFLINE` | 409 | The app showed no sign of life for 2 minutes. The request was cancelled. If the terminal was only asleep, wake it and try again at once with a **new** key. Otherwise check that it is on with the app open first. |
+| `IDENTITY_UNAVAILABLE` | 503 | The terminal could not be reached on our side. The request was cancelled. Try again with a **new** key. The client does not retry it. |
+| `TERMINAL_PAYMENT_NOT_FOUND` | 404 | Read only: no payment with this id under your account, or at another location than your key. |
 | `INVALID_CURRENCY` | 400 | The currency is not an ISO 4217 code we know. |
-| `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_KEY_REUSED` | 400, 422 | The key was missing or too long, or it was first used for another tid, amount, currency or reference. |
+| `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_KEY_REUSED` | 400, 422 | The key was missing or longer than 100 characters, or it was first used for another tid, amount, currency or reference. |
 
 These codes arrive as other errors. `DominaitePermissionException` carries the 403 codes
 `TERMINAL_PAYMENTS_NOT_ENABLED` (an Owner or Admin switches terminal payments on in the

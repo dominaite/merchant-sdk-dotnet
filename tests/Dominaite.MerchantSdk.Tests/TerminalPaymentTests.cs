@@ -351,13 +351,14 @@ public class TerminalPaymentTests
             (200, Payment("pending")),
             (200, Payment("claimed")),
             (200, Payment("claimed")),
-            (200, Payment("approved", ""","transaction":{"id":"txn-1","status":"approved","linkedAt":"2026-12-01T10:00:09Z"}""")));
+            (200, Payment("approved", ""","transaction":{"id":"txn-1","status":"succeeded","linkedAt":"2026-12-01T10:00:09Z"}""")));
 
         var payment = await rig.Client.WaitForTerminalPaymentAsync(PaymentId);
 
         Assert.Equal(TerminalPaymentStatuses.Approved, payment.Status);
         Assert.True(payment.IsFinal);
         Assert.Equal("txn-1", payment.Transaction!.Id);
+        Assert.Equal("succeeded", payment.Transaction.Status);
         Assert.Equal(4, rig.Handler.Requests.Count);
         Assert.All(rig.Queries, query => Assert.Equal("waitSeconds=25", query));
     }

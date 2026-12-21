@@ -91,7 +91,10 @@ public static class TerminalPaymentErrorCodes
     /// </summary>
     public const string TerminalBusy = "TERMINAL_BUSY";
 
-    /// <summary>HTTP 422, create: the currency is not the one the terminal takes. Nothing was created.</summary>
+    /// <summary>
+    /// HTTP 422, create: the currency is not the one the terminal takes, or the terminal's currency
+    /// is not known yet. Nothing was created.
+    /// </summary>
     public const string TerminalPaymentCurrencyMismatch = "TERMINAL_PAYMENT_CURRENCY_MISMATCH";
 
     /// <summary>
@@ -101,28 +104,43 @@ public static class TerminalPaymentErrorCodes
     /// </summary>
     public const string TerminalPaymentsNotEnabled = "TERMINAL_PAYMENTS_NOT_ENABLED";
 
-    /// <summary>HTTP 409, create: no Dominaite POS app is activated for this terminal. The request was cancelled; use a new key.</summary>
+    /// <summary>
+    /// HTTP 409, create: no Dominaite POS app is activated for this terminal. The request was
+    /// cancelled and the same key replays it. Use a new key after you activated the app.
+    /// </summary>
     public const string TerminalPaymentNoDevice = "TERMINAL_PAYMENT_NO_DEVICE";
 
-    /// <summary>HTTP 409, create: more than one Dominaite POS app is activated for this terminal. The request was cancelled; use a new key.</summary>
+    /// <summary>
+    /// HTTP 409, create: more than one Dominaite POS app is activated for this terminal. The request
+    /// was cancelled and the same key replays it. Use a new key after only one app is left.
+    /// </summary>
     public const string TerminalPaymentMultipleDevices = "TERMINAL_PAYMENT_MULTIPLE_DEVICES";
 
-    /// <summary>HTTP 409, create: the app on the terminal is not connected. The request was cancelled; use a new key.</summary>
+    /// <summary>
+    /// HTTP 409, create: the app on the terminal has shown no sign of life for 2 minutes, so it is
+    /// off, asleep or without network. The request was cancelled and the same key replays it. If the
+    /// terminal was only asleep, wake it and try again AT ONCE with a NEW key. Otherwise use a new
+    /// key after staff checked that the terminal is on with the app open.
+    /// </summary>
     public const string TerminalPaymentDeviceOffline = "TERMINAL_PAYMENT_DEVICE_OFFLINE";
 
     /// <summary>
     /// HTTP 503, create: the terminal could not be reached on our side. The request was cancelled
-    /// and no app can take it. Use a new key. The client does not retry it.
+    /// and no app can take it; the same key replays it. Try again with a new key. The client does
+    /// not retry it.
     /// </summary>
     public const string IdentityUnavailable = "IDENTITY_UNAVAILABLE";
 
-    /// <summary>HTTP 404, read: no terminal payment with this id under your account.</summary>
+    /// <summary>
+    /// HTTP 404, read: no request with this id under your account, or a request at another location
+    /// than the one your key is bound to.
+    /// </summary>
     public const string TerminalPaymentNotFound = "TERMINAL_PAYMENT_NOT_FOUND";
 
     /// <summary>HTTP 400, create: the currency is not an ISO 4217 code the gateway knows.</summary>
     public const string InvalidCurrency = "INVALID_CURRENCY";
 
-    /// <summary>HTTP 400, create: the Idempotency-Key header is missing or too long.</summary>
+    /// <summary>HTTP 400, create: the Idempotency-Key header is missing or longer than 100 characters.</summary>
     public const string IdempotencyKeyRequired = "IDEMPOTENCY_KEY_REQUIRED";
 
     /// <summary>HTTP 422, create: this key was first used for another tid, amount, currency or reference.</summary>
@@ -174,7 +192,8 @@ public static class TerminalPaymentErrorCodes
 /// nothing was created. <c>TERMINAL_PAYMENT_NO_DEVICE</c>, <c>TERMINAL_PAYMENT_MULTIPLE_DEVICES</c>,
 /// <c>TERMINAL_PAYMENT_DEVICE_OFFLINE</c> and <c>IDENTITY_UNAVAILABLE</c> mean the request was
 /// created and at once cancelled: the same key answers that cancelled request, so fix the cause
-/// and use a NEW key. <c>IDEMPOTENCY_KEY_REUSED</c> means the key was first used for another
+/// and use a NEW key. For <c>TERMINAL_PAYMENT_DEVICE_OFFLINE</c> and <c>IDENTITY_UNAVAILABLE</c> the
+/// cause may be gone within seconds, so try again with a new key at once. <c>IDEMPOTENCY_KEY_REUSED</c> means the key was first used for another
 /// request. Credentials failures stay <see cref="DominaiteAuthException"/>, the 403 codes stay
 /// <see cref="DominaitePermissionException"/>, and a 404 with no code (terminal payments are off
 /// for the platform) is a <see cref="DominaiteApiException"/>.
@@ -284,7 +303,11 @@ public sealed class TerminalPaymentTransaction
     /// </summary>
     public string Id { get; set; } = string.Empty;
 
-    /// <summary>The payment record's status now. Where it shows a charge, it wins over <see cref="TerminalPayment.Status"/>.</summary>
+    /// <summary>
+    /// The payment record's own status now, such as <c>succeeded</c> or <c>failed</c>: one of the
+    /// <see cref="TransactionStatuses"/> values, NOT a <see cref="TerminalPaymentStatuses"/> value.
+    /// Where it shows a charge, it wins over <see cref="TerminalPayment.Status"/>.
+    /// </summary>
     public string Status { get; set; } = string.Empty;
 
     /// <summary>When the request was linked to the payment record (UTC).</summary>
