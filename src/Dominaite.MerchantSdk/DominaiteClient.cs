@@ -88,7 +88,7 @@ public sealed class DominaiteClient : IDisposable
     public const string TerminalPaymentsPath = "/merchant-api/terminal-payments";
 
     /// <summary>This SDK's version, reported in the User-Agent.</summary>
-    public const string Version = "0.8.0";
+    public const string Version = "0.9.0";
 
     /// <summary>The response header that tells an old SDK version to upgrade.</summary>
     private const string NoticeHeader = "Dominaite-Sdk-Notice";
